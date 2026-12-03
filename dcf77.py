@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Version: 1.0
-
+Version 1.1
 DCF77 time reader for the Neuhold DCF1 module (Best.Nr. N0955)
 connected to a Raspberry Pi 3B.
 
@@ -26,6 +25,7 @@ monitors and other noise sources; reception near a running
 Raspberry Pi can be poor.
 
 Usage:  python3 dcf77.py
+        python3 dcf77.py --debug    (verbose: raw pulse measurements)
         (run as root only if you also want to set the system clock)
 """
 
@@ -39,6 +39,7 @@ except ImportError:
     sys.exit("RPi.GPIO not found. Install with: sudo apt install python3-rpi.gpio")
 
 DCF_PIN = 4        # BCM numbering (physical pin 7)
+DEBUG = "--debug" in sys.argv  # verbose mode: print every raw pulse
 PULL = GPIO.PUD_OFF  # module drives DATA actively in both states;
                      # its output is a current source/sink (>= 5 uA).
                      # If you see noise on DATA, use PUD_DOWN, and if
@@ -65,11 +66,20 @@ def read_bit():
     while GPIO.input(DCF_PIN) == GPIO.LOW:
         time.sleep(0.0005)
         if time.monotonic() - low_start > SYNC_GAP:
+            if DEBUG:
+                print("  [dbg] LOW > 1.5 s -> gap (minute boundary, or no signal at all)")
             return None
+    low = time.monotonic() - low_start
     high_start = time.monotonic()
     while GPIO.input(DCF_PIN) == GPIO.HIGH:
         time.sleep(0.0005)
     duration = time.monotonic() - high_start
+    if DEBUG:
+        if duration < PULSE_MIN or duration > PULSE_MAX:
+            kind = "glitch (invalid width)"
+        else:
+            kind = "bit 1" if duration > PULSE_MID else "bit 0"
+        print(f"  [dbg] LOW {low * 1000:6.0f} ms, HIGH {duration * 1000:6.0f} ms -> {kind}")
     if duration < PULSE_MIN or duration > PULSE_MAX:
         return None  # glitch, force resync
     return 1 if duration > PULSE_MID else 0
@@ -83,6 +93,8 @@ def read_minute():
     # resync until we see a gap (>= 1.5 s of LOW)
     while read_bit() is not None:
         pass
+    if DEBUG:
+        print("  [dbg] minute boundary found, collecting seconds 0..58")
     bits = []
     for _ in range(59):
         bit = read_bit()
