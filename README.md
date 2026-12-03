@@ -14,6 +14,37 @@ PON to GND keeps the receiver permanently on. Optionally, connect PON to a free 
 
 The script reads DATA on GPIO4 (set `DCF_PIN` in the canvas script if you use another pin).
 
+# Script outputs explained
+The script prints three kinds of lines:
+
+1. Startup line:
+```
+Listening on GPIO4 (BCM). Waiting for DCF77 signal (module may need up to 20 minutes to sync)...
+```
+Printed once after GPIO initialization. Confirms the script is running and which pin it reads.
+
+2. Status lines while there is no valid time yet:
+```
+resync
+```
+The script saw a gap or a glitch inside a minute, so the collected bits are incomplete and it starts over searching for the minute boundary (the second-59 gap). A few `resync` lines after startup are normal.
+
+```
+minute received but parity/plausibility check failed
+```
+All 59 bits arrived, but the decode failed: the start bit (bit 20) was not 1, one of the three parity checks (minute, hour, date) failed, the CET/CEST flags were both set or both clear, or the decoded values were implausible, for example minute 60. This means the signal was disturbed during that minute. Both status lines also reset the "valid minutes in a row" counter.
+
+3. The result line, printed once per successfully decoded minute:
+```
+DCF77 time: 2026-12-03 11:19  (system clock offset: +12 s, 3 valid minute(s) in a row)
+```
+Three parts:
+- `DCF77 time`: the time decoded from the signal. This is the time of the minute that starts right after the second-59 gap, so it is the current minute. It is already local time (CET or CEST), because DCF77 transmits local time.
+- `system clock offset`: the difference in seconds between the decoded DCF77 time and the Pi's system clock, rounded to whole seconds. A positive value means the Pi clock is behind DCF77, negative means it is ahead. This tells you at a glance whether the Pi clock is off and by how much.
+- `valid minute(s) in a row`: how many consecutive minutes passed all parity checks. One valid minute can still be a coincidence; a rising count means stable reception and lets you trust the displayed time.
+
+The script prints one such line per minute. There is no other output unless you interrupt it with Ctrl+C, which ends the loop and cleans up the GPIO configuration.
+
 # Antenna alignment
 The DCF1 module has a ferrite rod antenna which, according to the datasheet photo, lies parallel to the circuit board along its longer edge. The rod is directional, so orientation matters:
 
